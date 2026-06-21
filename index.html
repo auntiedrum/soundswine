@@ -1,0 +1,1530 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="robots" content="noindex, nofollow">
+    <title>Dynamic Audio Environment</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- MP3 encoder (client-side); export still falls back to WAV if it fails to load -->
+    <script src="https://cdn.jsdelivr.net/npm/lamejs@1.2.1/lame.min.js"></script>
+    <style>
+        input[type=range] {
+            accent-color: #3b82f6;
+        }
+        input[type=range][orient=vertical] {
+            writing-mode: bt-lr;
+            -webkit-appearance: slider-vertical;
+            width: 8px;
+            height: 120px;
+            padding: 0 5px;
+        }
+        .drop-active {
+            border-color: #3b82f6 !important;
+            background-color: rgba(59, 130, 246, 0.1);
+        }
+        .module-active {
+            border-color: #3b82f6;
+        }
+        .toggle-btn.active,
+        #btn-norm-auto.active {
+            background-color: #22c55e !important;
+            color: #ffffff !important;
+            border-color: #22c55e !important;
+        }
+        .global-active {
+            background-color: #22c55e !important;
+            border-color: #22c55e !important;
+            color: white !important;
+        }
+    </style>
+</head>
+<body class="bg-zinc-950 text-zinc-100 min-h-screen flex flex-col items-center p-6 font-sans">
+
+    <div class="max-w-6xl w-full bg-zinc-900 rounded-2xl shadow-2xl p-8 border border-zinc-800">
+        
+        <header class="mb-8 flex flex-col md:flex-row justify-between items-start md:items-end gap-4">
+            <div>
+                <h1 class="text-3xl font-light tracking-tight mb-2">Real-time Audio Workspace</h1>
+                <p class="text-zinc-400 text-sm">Drop a file to perform live DSP effects.</p>
+            </div>
+            
+            <!-- Preset Management -->
+            <div class="flex items-center gap-3 bg-zinc-950 p-3 rounded-lg border border-zinc-800">
+                <button id="btn-open-presets" class="bg-zinc-800 hover:bg-zinc-700 text-xs px-4 py-1.5 rounded transition-colors border border-zinc-700">Load Preset</button>
+                <button id="btn-save-preset" class="bg-blue-600 hover:bg-blue-500 text-white text-xs px-4 py-1.5 rounded transition-colors border border-blue-500">Save FX Preset</button>
+            </div>
+        </header>
+
+        <!-- Drop Zone & Transport -->
+        <div class="flex flex-col md:flex-row gap-6 mb-8">
+            <div id="drop-zone" class="flex-1 border-2 border-dashed border-zinc-700 rounded-xl p-8 text-center transition-colors duration-200 cursor-pointer hover:border-zinc-500 flex flex-col justify-center">
+                <p id="file-name" class="text-lg font-medium text-zinc-300">Drag a WAV/MP3 here</p>
+                <p id="file-status" class="text-xs mt-2 h-4 text-zinc-500"></p>
+                <input type="file" id="file-input" class="hidden" accept=".wav,.mp3,.aif,.aiff,audio/*">
+            </div>
+
+            <div id="transport" class="hidden flex-1 bg-zinc-950 p-6 rounded-xl border border-zinc-800 flex flex-col gap-4">
+
+              <div class="flex items-center justify-between gap-4">
+
+                <div class="flex items-center gap-2">
+                    <button id="btn-play" class="bg-blue-600 hover:bg-blue-500 text-white rounded-full p-3 transition-colors">
+                        <svg class="w-5 h-5 ml-1" fill="currentColor" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
+                    </button>
+                    <button id="btn-pause" class="bg-zinc-800 hover:bg-zinc-700 text-white rounded-full p-3 transition-colors">
+                        <svg class="w-5 h-5" fill="currentColor" viewBox="0 0 24 24"><path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/></svg>
+                    </button>
+                    <button id="btn-stop" class="bg-zinc-800 hover:bg-zinc-700 text-white rounded-full p-3 transition-colors">
+                        <svg class="w-5 h-5" fill="currentColor" viewBox="0 0 24 24"><path d="M6 6h12v12H6z"/></svg>
+                    </button>
+                    <button id="btn-loop" class="bg-zinc-800 hover:bg-zinc-700 text-zinc-400 rounded-full p-3 transition-colors border border-zinc-700">
+                        <svg class="w-4 h-4" fill="currentColor" viewBox="0 0 24 24"><path d="M12 4V1L8 5l4 4V6c3.31 0 6 2.69 6 6 0 1.01-.25 1.97-.7 2.8l1.46 1.46C19.54 15.03 20 13.57 20 12c0-4.42-3.58-8-8-8zm0 14c-3.31 0-6-2.69-6-6 0-1.01.25-1.97.7-2.8L5.24 7.74C4.46 8.97 4 10.43 4 12c0 4.42 3.58 8 8 8v3l4-4-4-4v3z"/></svg>
+                    </button>
+                </div>
+
+                <div class="flex items-center gap-3 border-l border-zinc-800 pl-4">
+                    <div class="flex flex-col items-center gap-2">
+                        <button id="btn-global-fx" class="text-xs px-4 py-1.5 font-bold rounded-lg border transition-all bg-green-600 border-green-500 text-white shadow-lg global-active w-full">
+                            FX ENABLED
+                        </button>
+                        <div class="flex items-center gap-2 w-full px-1">
+                            <span class="text-[9px] text-zinc-500 font-mono">DRY</span>
+                            <input type="range" id="global-mix" class="w-full h-1" min="0" max="1" value="1" step="0.01">
+                            <span class="text-[9px] text-zinc-500 font-mono">WET</span>
+                        </div>
+                    </div>
+                    <button id="btn-export" class="bg-zinc-200 hover:bg-white text-zinc-900 text-xs font-bold px-4 py-3 rounded-lg transition-colors shadow-lg flex items-center gap-2 h-full">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/></svg>
+                        EXPORT
+                    </button>
+                </div>
+
+              </div>
+
+              <!-- Waveform + scrubber timeline -->
+              <div class="flex items-center gap-3">
+                <span id="time-current" class="text-[10px] text-zinc-500 font-mono tabular-nums w-10 text-right">0:00</span>
+                <div id="waveform-wrap" class="relative flex-1 h-16 bg-zinc-900 rounded-lg border border-zinc-800 overflow-hidden cursor-pointer">
+                    <canvas id="waveform" class="absolute inset-0 w-full h-full block"></canvas>
+                    <div id="playhead" class="absolute top-0 bottom-0 w-px bg-blue-400 pointer-events-none" style="left:0; box-shadow:0 0 4px #3b82f6;"></div>
+                </div>
+                <span id="time-total" class="text-[10px] text-zinc-500 font-mono tabular-nums w-10">0:00</span>
+              </div>
+
+            </div>
+        </div>
+
+        <!-- Effects Grid -->
+        <div id="interface" class="hidden grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+            
+            <!-- Noise Reduction -->
+            <div class="effect-module bg-zinc-950 p-5 rounded-xl border border-zinc-800 transition-colors relative lg:col-span-2" id="mod-noise">
+                <div class="flex justify-between items-center gap-3 mb-6">
+                    <h2 class="text-sm uppercase tracking-widest text-zinc-400 font-semibold min-w-0 truncate">Parametric Noise Reduction</h2>
+                    <button class="toggle-btn shrink-0 text-xs px-3 py-1 rounded-full border border-zinc-600 text-zinc-400 transition-all" data-target="noise">OFF</button>
+                </div>
+                <div class="flex justify-around items-center h-48 w-full">
+                    <div class="flex flex-col items-center gap-3 w-1/6">
+                        <span class="text-[10px] text-blue-400 font-mono" id="val-nr-sub">0 dB</span>
+                        <input type="range" id="nr-sub" orient="vertical" min="0" max="40" value="40" step="1" class="transform rotate-180">
+                        <span class="text-[10px] text-zinc-500 font-mono text-center leading-tight">SUB<br><span class="text-zinc-600">60Hz</span></span>
+                    </div>
+                    <div class="flex flex-col items-center gap-3 w-1/6">
+                        <span class="text-[10px] text-blue-400 font-mono" id="val-nr-bass">0 dB</span>
+                        <input type="range" id="nr-bass" orient="vertical" min="0" max="40" value="21" step="1" class="transform rotate-180">
+                        <span class="text-[10px] text-zinc-500 font-mono text-center leading-tight">BASS<br><span class="text-zinc-600">150Hz</span></span>
+                    </div>
+                    <div class="flex flex-col items-center gap-3 w-1/6">
+                        <span class="text-[10px] text-blue-400 font-mono" id="val-nr-low">0 dB</span>
+                        <input type="range" id="nr-low" orient="vertical" min="0" max="40" value="9" step="1" class="transform rotate-180">
+                        <span class="text-[10px] text-zinc-500 font-mono text-center leading-tight">LOW<br><span class="text-zinc-600">350Hz</span></span>
+                    </div>
+                    <div class="flex flex-col items-center gap-3 w-1/6">
+                        <span class="text-[10px] text-blue-400 font-mono" id="val-nr-mid">0 dB</span>
+                        <input type="range" id="nr-mid" orient="vertical" min="0" max="40" value="10" step="1" class="transform rotate-180">
+                        <span class="text-[10px] text-zinc-500 font-mono text-center leading-tight">MID<br><span class="text-zinc-600">1kHz</span></span>
+                    </div>
+                    <div class="flex flex-col items-center gap-3 w-1/6">
+                        <span class="text-[10px] text-blue-400 font-mono" id="val-nr-high">0 dB</span>
+                        <input type="range" id="nr-high" orient="vertical" min="0" max="40" value="40" step="1" class="transform rotate-180">
+                        <span class="text-[10px] text-zinc-500 font-mono text-center leading-tight">HIGH<br><span class="text-zinc-600">4kHz</span></span>
+                    </div>
+                    <div class="flex flex-col items-center gap-3 w-1/6">
+                        <span class="text-[10px] text-blue-400 font-mono" id="val-nr-uhigh">0 dB</span>
+                        <input type="range" id="nr-uhigh" orient="vertical" min="0" max="40" value="40" step="1" class="transform rotate-180">
+                        <span class="text-[10px] text-zinc-500 font-mono text-center leading-tight">U-HIGH<br><span class="text-zinc-600">10kHz</span></span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Equaliser -->
+            <div class="effect-module bg-zinc-950 p-5 rounded-xl border border-zinc-800 transition-colors relative" id="mod-eq">
+                <div class="flex justify-between items-center gap-3 mb-6">
+                    <h2 class="text-sm uppercase tracking-widest text-zinc-400 font-semibold min-w-0 truncate">Tone Equaliser</h2>
+                    <button class="toggle-btn shrink-0 text-xs px-3 py-1 rounded-full border border-zinc-600 text-zinc-400 transition-all" data-target="eq">OFF</button>
+                </div>
+                <div class="flex justify-around items-center h-48">
+                    <div class="flex flex-col items-center gap-3">
+                        <span class="text-[10px] text-blue-400 font-mono" id="val-eq-low">0.0 dB</span>
+                        <input type="range" id="eq-low" orient="vertical" min="-15" max="15" value="9.5" step="0.1">
+                        <span class="text-[10px] text-zinc-500 font-mono text-center leading-tight">LOW<br><span class="text-zinc-600">250Hz</span></span>
+                    </div>
+                    <div class="flex flex-col items-center gap-3">
+                        <span class="text-[10px] text-blue-400 font-mono" id="val-eq-mid">0.0 dB</span>
+                        <input type="range" id="eq-mid" orient="vertical" min="-15" max="15" value="-0.3" step="0.1">
+                        <span class="text-[10px] text-zinc-500 font-mono text-center leading-tight">MID<br><span class="text-zinc-600">1kHz</span></span>
+                    </div>
+                    <div class="flex flex-col items-center gap-3">
+                        <span class="text-[10px] text-blue-400 font-mono" id="val-eq-high">0.0 dB</span>
+                        <input type="range" id="eq-high" orient="vertical" min="-15" max="15" value="-15" step="0.1">
+                        <span class="text-[10px] text-zinc-500 font-mono text-center leading-tight">HIGH<br><span class="text-zinc-600">4kHz</span></span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Delay -->
+            <div class="effect-module bg-zinc-950 p-5 rounded-xl border border-zinc-800 transition-colors relative" id="mod-delay">
+                <div class="flex justify-between items-center gap-3 mb-6">
+                    <h2 class="text-sm uppercase tracking-widest text-zinc-400 font-semibold min-w-0 truncate">Delay</h2>
+                    <button class="toggle-btn shrink-0 text-xs px-3 py-1 rounded-full border border-zinc-600 text-zinc-400 transition-all" data-target="delay">OFF</button>
+                </div>
+                <div class="space-y-4">
+                    <div>
+                        <div class="flex justify-between text-[10px] text-zinc-500 font-mono mb-1">
+                            <span>TIME</span><span id="val-delay-time" class="text-blue-400">300 ms</span>
+                        </div>
+                        <input type="range" id="delay-time" class="w-full" min="0.05" max="1.0" value="0.24" step="0.01">
+                    </div>
+                    <div>
+                        <div class="flex justify-between text-[10px] text-zinc-500 font-mono mb-1">
+                            <span>FEEDBACK</span><span id="val-delay-fb" class="text-blue-400">40 %</span>
+                        </div>
+                        <input type="range" id="delay-fb" class="w-full" min="0" max="0.9" value="0.5" step="0.01">
+                    </div>
+                    <div>
+                        <div class="flex justify-between text-[10px] text-zinc-500 font-mono mb-1">
+                            <span>MIX</span><span id="val-delay-mix" class="text-blue-400">50 %</span>
+                        </div>
+                        <input type="range" id="delay-mix" class="w-full" min="0" max="1" value="0.13" step="0.01">
+                    </div>
+                </div>
+            </div>
+
+            <!-- Advanced Reverb -->
+            <div class="effect-module bg-zinc-950 p-5 rounded-xl border border-zinc-800 transition-colors relative lg:col-span-2" id="mod-reverb">
+                <div class="flex justify-between items-center gap-3 mb-6">
+                    <h2 class="text-sm uppercase tracking-widest text-zinc-400 font-semibold min-w-0 truncate">Space & Reverb</h2>
+                    <button class="toggle-btn shrink-0 text-xs px-3 py-1 rounded-full border border-zinc-600 text-zinc-400 transition-all" data-target="reverb">OFF</button>
+                </div>
+                <div class="grid grid-cols-2 md:grid-cols-3 gap-6">
+                    <div>
+                        <div class="flex justify-between text-[10px] text-zinc-500 font-mono mb-1">
+                            <span>PRE-DELAY</span><span id="val-rev-predelay" class="text-blue-400">20 ms</span>
+                        </div>
+                        <input type="range" id="rev-predelay" class="w-full" min="0" max="0.5" value="0.026" step="0.001">
+                    </div>
+                    <div>
+                        <div class="flex justify-between text-[10px] text-zinc-500 font-mono mb-1">
+                            <span>DECAY TIME</span><span id="val-rev-decay" class="text-blue-400">2.5 s</span>
+                        </div>
+                        <input type="range" id="rev-decay" class="w-full" min="0.1" max="8.0" value="4.8" step="0.1">
+                    </div>
+                    <div>
+                        <div class="flex justify-between text-[10px] text-zinc-500 font-mono mb-1">
+                            <span>MIX</span><span id="val-rev-mix" class="text-blue-400">40 %</span>
+                        </div>
+                        <input type="range" id="reverb-mix" class="w-full" min="0" max="1" value="0.41" step="0.01">
+                    </div>
+                    <div>
+                        <div class="flex justify-between text-[10px] text-zinc-500 font-mono mb-1">
+                            <span>EQ LOW</span><span id="val-rev-eq-low" class="text-blue-400">0.0 dB</span>
+                        </div>
+                        <input type="range" id="rev-eq-low" class="w-full" min="-15" max="15" value="-0.6" step="0.1">
+                    </div>
+                    <div>
+                        <div class="flex justify-between text-[10px] text-zinc-500 font-mono mb-1">
+                            <span>EQ MID</span><span id="val-rev-eq-mid" class="text-blue-400">0.0 dB</span>
+                        </div>
+                        <input type="range" id="rev-eq-mid" class="w-full" min="-15" max="15" value="0.8" step="0.1">
+                    </div>
+                    <div>
+                        <div class="flex justify-between text-[10px] text-zinc-500 font-mono mb-1">
+                            <span>EQ HIGH</span><span id="val-rev-eq-high" class="text-blue-400">0.0 dB</span>
+                        </div>
+                        <input type="range" id="rev-eq-high" class="w-full" min="-15" max="15" value="-15" step="0.1">
+                    </div>
+                </div>
+            </div>
+
+            <!-- Normalisation / Dynamics -->
+            <div class="effect-module bg-zinc-950 p-5 rounded-xl border border-zinc-800 transition-colors relative lg:col-span-3" id="mod-norm">
+                <div class="flex justify-between items-center gap-3 mb-6">
+                    <h2 class="text-sm uppercase tracking-widest text-zinc-400 font-semibold min-w-0 truncate">Mastering Dynamics</h2>
+                    <div class="flex items-center gap-2 shrink-0">
+                        <button id="btn-norm-auto" class="text-xs px-3 py-1 rounded-full border border-zinc-600 text-zinc-400 transition-all" title="Analyse the track and drive the settings from a single dry→wet dial">AUTO</button>
+                        <button class="toggle-btn text-xs px-3 py-1 rounded-full border border-zinc-600 text-zinc-400 transition-all" data-target="norm">OFF</button>
+                    </div>
+                </div>
+
+                <!-- Auto Master macro control (shown only when AUTO is on) -->
+                <div id="norm-auto-panel" class="hidden mb-6">
+                    <div class="flex justify-between items-center text-[10px] text-zinc-500 font-mono mb-2">
+                        <span class="uppercase tracking-widest text-blue-400">Auto Master</span>
+                        <span id="val-norm-auto" class="text-blue-400">0 %</span>
+                    </div>
+                    <div class="flex items-center gap-3">
+                        <span class="text-[9px] text-zinc-500 font-mono">DRY</span>
+                        <input type="range" id="norm-auto-amount" class="w-full" min="0" max="1" value="0" step="0.01">
+                        <span class="text-[9px] text-zinc-500 font-mono">EMPHASIS</span>
+                    </div>
+                    <p id="norm-auto-info" class="text-[10px] text-zinc-600 font-mono mt-2">Analysing…</p>
+                </div>
+
+                <div id="norm-manual-grid" class="grid grid-cols-2 md:grid-cols-5 gap-6">
+                    <div>
+                        <div class="flex justify-between text-[10px] text-zinc-500 font-mono mb-1">
+                            <span>THRESHOLD</span><span id="val-norm-thresh" class="text-blue-400">-24 dB</span>
+                        </div>
+                        <input type="range" id="norm-thresh" class="w-full" min="-60" max="0" value="-44" step="1">
+                    </div>
+                    <div>
+                        <div class="flex justify-between text-[10px] text-zinc-500 font-mono mb-1">
+                            <span>RATIO</span><span id="val-norm-ratio" class="text-blue-400">4.0:1</span>
+                        </div>
+                        <input type="range" id="norm-ratio" class="w-full" min="1" max="20" value="4.5" step="0.1">
+                    </div>
+                    <div>
+                        <div class="flex justify-between text-[10px] text-zinc-500 font-mono mb-1">
+                            <span>ATTACK</span><span id="val-norm-attack" class="text-blue-400">3 ms</span>
+                        </div>
+                        <input type="range" id="norm-attack" class="w-full" min="0" max="1" value="0.003" step="0.001">
+                    </div>
+                    <div>
+                        <div class="flex justify-between text-[10px] text-zinc-500 font-mono mb-1">
+                            <span>RELEASE</span><span id="val-norm-release" class="text-blue-400">250 ms</span>
+                        </div>
+                        <input type="range" id="norm-release" class="w-full" min="0" max="1" value="0.12" step="0.01">
+                    </div>
+                    <div>
+                        <div class="flex justify-between text-[10px] text-zinc-500 font-mono mb-1">
+                            <span>MAKEUP GAIN</span><span id="val-norm-makeup" class="text-blue-400">0 dB</span>
+                        </div>
+                        <input type="range" id="norm-makeup" class="w-full" min="0" max="24" value="12" step="1">
+                    </div>
+                </div>
+            </div>
+
+            <!-- Settings Export Panel -->
+            <div class="mt-8 bg-zinc-950 p-5 rounded-xl border border-zinc-800 lg:col-span-3">
+                <div class="flex justify-between items-center mb-4">
+                    <h2 class="text-sm uppercase tracking-widest text-zinc-400 font-semibold">System State Export</h2>
+                    <button id="btn-copy-settings" class="text-xs px-3 py-1 bg-zinc-800 hover:bg-zinc-700 rounded text-zinc-300 transition-colors border border-zinc-700">Copy to Clipboard</button>
+                </div>
+                <textarea id="settings-export" class="w-full h-48 bg-zinc-900 border border-zinc-700 rounded-lg p-4 text-[11px] font-mono text-zinc-400 focus:outline-none resize-y" readonly></textarea>
+            </div>
+
+        </div>
+    </div>
+
+    <!-- Export Format Modal -->
+    <div id="export-modal" class="hidden fixed inset-0 bg-zinc-950/90 flex items-center justify-center z-50">
+        <div class="bg-zinc-900 p-8 rounded-xl border border-zinc-800 w-full max-w-sm shadow-2xl">
+            <h3 class="text-xl font-light mb-2">Export Audio</h3>
+            <p class="text-zinc-400 text-xs mb-6">Choose a format. You'll then pick the name and location (where your browser supports it).</p>
+            <div class="grid grid-cols-2 gap-3 mb-6">
+                <button id="btn-export-wav" class="flex flex-col items-start gap-1 p-4 rounded-lg border border-zinc-700 hover:border-blue-500 bg-zinc-950 transition-colors text-left">
+                    <span class="text-sm font-semibold text-zinc-100">WAV</span>
+                    <span class="text-[10px] text-zinc-500">Lossless · larger file</span>
+                </button>
+                <button id="btn-export-mp3" class="flex flex-col items-start gap-1 p-4 rounded-lg border border-zinc-700 hover:border-blue-500 bg-zinc-950 transition-colors text-left">
+                    <span class="text-sm font-semibold text-zinc-100">MP3</span>
+                    <span class="text-[10px] text-zinc-500">Compressed · smaller file</span>
+                </button>
+            </div>
+            <div class="flex justify-end">
+                <button id="btn-export-cancel" class="px-5 py-2 text-sm text-zinc-400 hover:text-zinc-100 transition-colors">Cancel</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Preset Modal -->
+    <div id="preset-modal" class="hidden fixed inset-0 bg-zinc-950/90 flex items-center justify-center z-50">
+        <div class="bg-zinc-900 p-8 rounded-xl border border-zinc-800 w-full max-w-sm shadow-2xl">
+            <h3 id="modal-title" class="text-xl font-light mb-6">Save Preset</h3>
+            <input type="text" id="preset-name-input" class="w-full bg-zinc-950 border border-zinc-700 rounded-lg p-3 mb-2 text-zinc-100 focus:outline-none focus:border-blue-500" placeholder="e.g. Mastered Mix">
+            <p id="preset-error" class="text-red-500 text-xs mb-6 h-4 opacity-0 transition-opacity">Name already exists.</p>
+            <div class="flex justify-end gap-3">
+                <button id="btn-modal-cancel" class="px-5 py-2 text-sm text-zinc-400 hover:text-zinc-100 transition-colors">Cancel</button>
+                <button id="btn-modal-save" class="px-5 py-2 text-sm bg-blue-600 rounded-lg text-white hover:bg-blue-500 transition-colors">Save</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Preset List Modal -->
+    <div id="preset-list-modal" class="hidden fixed inset-0 bg-zinc-950/90 flex items-center justify-center z-50">
+        <div class="bg-zinc-900 p-8 rounded-xl border border-zinc-800 w-full max-w-md shadow-2xl flex flex-col max-h-[80vh]">
+            <div class="flex justify-between items-center mb-6">
+                <h3 class="text-xl font-light">Load Preset</h3>
+                <button id="btn-close-list" class="text-zinc-500 hover:text-zinc-300 transition-colors">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path></svg>
+                </button>
+            </div>
+            <div id="preset-list-container" class="flex-1 overflow-y-auto space-y-2 pr-2">
+                <!-- Presets injected here -->
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // System State
+        let audioCtx;
+        let audioBuffer;
+        let liveSourceNode;
+        let liveGraph; // Holds our live nodes
+        
+        let isPlaying = false;
+        let isLooping = false;
+        let globalFxEnabled = true;
+        let isRenaming = false;
+        let renamingTarget = "";
+        let currentLoadedPreset = "";
+        let startOffset = 0;
+        let startTime = 0;
+
+        // Effects Blocks State
+        // NOTE: these defaults must stay in sync with the toggle buttons' initial
+        // appearance, which is set on load by syncTogglesToState().
+        let state = {
+            noise: { active: true },
+            eq: { active: true },
+            delay: { active: true },
+            reverb: { active: true },
+            norm: { active: true, auto: false, autoAmount: 0 }
+        };
+
+        // Result of analysing the loaded track; null until a file is analysed.
+        // Holds the measured stats plus the computed compressor target profiles.
+        let autoAnalysis = null;
+
+        // UI Elements
+        const ui = {
+            dropZone: document.getElementById('drop-zone'),
+            fileInput: document.getElementById('file-input'),
+            fileName: document.getElementById('file-name'),
+            fileStatus: document.getElementById('file-status'),
+            interface: document.getElementById('interface'),
+            transport: document.getElementById('transport'),
+
+            waveformWrap: document.getElementById('waveform-wrap'),
+            waveformCanvas: document.getElementById('waveform'),
+            playhead: document.getElementById('playhead'),
+            timeCurrent: document.getElementById('time-current'),
+            timeTotal: document.getElementById('time-total'),
+            
+            btnPlay: document.getElementById('btn-play'),
+            btnPause: document.getElementById('btn-pause'),
+            btnStop: document.getElementById('btn-stop'),
+            btnLoop: document.getElementById('btn-loop'),
+            btnGlobalFx: document.getElementById('btn-global-fx'),
+            globalMix: document.getElementById('global-mix'),
+            btnExport: document.getElementById('btn-export'),
+            exportModal: document.getElementById('export-modal'),
+            btnExportWav: document.getElementById('btn-export-wav'),
+            btnExportMp3: document.getElementById('btn-export-mp3'),
+            btnExportCancel: document.getElementById('btn-export-cancel'),
+            btnOpenPresets: document.getElementById('btn-open-presets'),
+            btnSavePreset: document.getElementById('btn-save-preset'),
+            btnCopySettings: document.getElementById('btn-copy-settings'),
+            settingsExport: document.getElementById('settings-export'),
+            listModal: document.getElementById('preset-list-modal'),
+            presetListContainer: document.getElementById('preset-list-container'),
+            btnCloseList: document.getElementById('btn-close-list'),
+            modal: document.getElementById('preset-modal'),
+            modalTitle: document.getElementById('modal-title'),
+            modalInput: document.getElementById('preset-name-input'),
+            modalError: document.getElementById('preset-error'),
+            btnModalCancel: document.getElementById('btn-modal-cancel'),
+            btnModalSave: document.getElementById('btn-modal-save'),
+
+            toggles: document.querySelectorAll('.toggle-btn'),
+            
+            noise: {
+                sub: document.getElementById('nr-sub'), bass: document.getElementById('nr-bass'),
+                low: document.getElementById('nr-low'), mid: document.getElementById('nr-mid'),
+                high: document.getElementById('nr-high'), uhigh: document.getElementById('nr-uhigh')
+            },
+            eq: { l: document.getElementById('eq-low'), m: document.getElementById('eq-mid'), h: document.getElementById('eq-high') },
+            delay: { time: document.getElementById('delay-time'), fb: document.getElementById('delay-fb'), mix: document.getElementById('delay-mix') },
+            reverb: { 
+                predelay: document.getElementById('rev-predelay'), decay: document.getElementById('rev-decay'),
+                eqL: document.getElementById('rev-eq-low'), eqM: document.getElementById('rev-eq-mid'), eqH: document.getElementById('rev-eq-high'),
+                mix: document.getElementById('reverb-mix') 
+            },
+            norm: {
+                thresh: document.getElementById('norm-thresh'), ratio: document.getElementById('norm-ratio'),
+                attack: document.getElementById('norm-attack'), release: document.getElementById('norm-release'), makeup: document.getElementById('norm-makeup')
+            },
+            normAuto: {
+                btn: document.getElementById('btn-norm-auto'),
+                panel: document.getElementById('norm-auto-panel'),
+                amount: document.getElementById('norm-auto-amount'),
+                val: document.getElementById('val-norm-auto'),
+                info: document.getElementById('norm-auto-info'),
+                manualGrid: document.getElementById('norm-manual-grid')
+            },
+            
+            // Value Displays
+            vals: {
+                nr: { sub: document.getElementById('val-nr-sub'), bass: document.getElementById('val-nr-bass'), low: document.getElementById('val-nr-low'), mid: document.getElementById('val-nr-mid'), high: document.getElementById('val-nr-high'), uhigh: document.getElementById('val-nr-uhigh') },
+                eq: { l: document.getElementById('val-eq-low'), m: document.getElementById('val-eq-mid'), h: document.getElementById('val-eq-high') },
+                delay: { time: document.getElementById('val-delay-time'), fb: document.getElementById('val-delay-fb'), mix: document.getElementById('val-delay-mix') },
+                reverb: { predelay: document.getElementById('val-rev-predelay'), decay: document.getElementById('val-rev-decay'), eqL: document.getElementById('val-rev-eq-low'), eqM: document.getElementById('val-rev-eq-mid'), eqH: document.getElementById('val-rev-eq-high'), mix: document.getElementById('val-rev-mix') },
+                norm: { thresh: document.getElementById('val-norm-thresh'), ratio: document.getElementById('val-norm-ratio'), attack: document.getElementById('val-norm-attack'), release: document.getElementById('val-norm-release'), makeup: document.getElementById('val-norm-makeup') }
+            }
+        };
+
+        // Graph Factory
+        function createDSPGraph(context) {
+            const nodes = {};
+            
+            nodes.graphInput = context.createGain();
+            nodes.globalDry = context.createGain(); nodes.globalWet = context.createGain();
+            nodes.graphInput.connect(nodes.globalDry); nodes.graphInput.connect(nodes.globalWet);
+
+            nodes.nrIn = context.createGain();
+            nodes.nrSub = context.createBiquadFilter(); nodes.nrSub.type = 'lowshelf'; nodes.nrSub.frequency.value = 60;
+            nodes.nrBass = context.createBiquadFilter(); nodes.nrBass.type = 'peaking'; nodes.nrBass.frequency.value = 150; nodes.nrBass.Q.value = 1.5;
+            nodes.nrLow = context.createBiquadFilter(); nodes.nrLow.type = 'peaking'; nodes.nrLow.frequency.value = 350; nodes.nrLow.Q.value = 1.5;
+            nodes.nrMid = context.createBiquadFilter(); nodes.nrMid.type = 'peaking'; nodes.nrMid.frequency.value = 1000; nodes.nrMid.Q.value = 1.5;
+            nodes.nrHigh = context.createBiquadFilter(); nodes.nrHigh.type = 'peaking'; nodes.nrHigh.frequency.value = 4000; nodes.nrHigh.Q.value = 1.5;
+            nodes.nrUhigh = context.createBiquadFilter(); nodes.nrUhigh.type = 'highshelf'; nodes.nrUhigh.frequency.value = 10000;
+            nodes.nrWet = context.createGain(); nodes.nrDry = context.createGain(); nodes.nrOut = context.createGain();
+
+            nodes.globalWet.connect(nodes.nrIn);
+            nodes.nrIn.connect(nodes.nrSub); nodes.nrSub.connect(nodes.nrBass); nodes.nrBass.connect(nodes.nrLow); 
+            nodes.nrLow.connect(nodes.nrMid); nodes.nrMid.connect(nodes.nrHigh); nodes.nrHigh.connect(nodes.nrUhigh);
+            nodes.nrUhigh.connect(nodes.nrWet);
+            nodes.nrIn.connect(nodes.nrDry);
+            nodes.nrWet.connect(nodes.nrOut); nodes.nrDry.connect(nodes.nrOut);
+
+            nodes.eqIn = context.createGain();
+            nodes.eqLow = context.createBiquadFilter(); nodes.eqLow.type = 'lowshelf'; nodes.eqLow.frequency.value = 250;
+            nodes.eqMid = context.createBiquadFilter(); nodes.eqMid.type = 'peaking'; nodes.eqMid.frequency.value = 1000; nodes.eqMid.Q.value = 1;
+            nodes.eqHigh = context.createBiquadFilter(); nodes.eqHigh.type = 'highshelf'; nodes.eqHigh.frequency.value = 4000;
+            nodes.eqWet = context.createGain(); nodes.eqDry = context.createGain(); nodes.eqOut = context.createGain();
+
+            nodes.nrOut.connect(nodes.eqIn);
+            nodes.eqIn.connect(nodes.eqLow); nodes.eqLow.connect(nodes.eqMid); nodes.eqMid.connect(nodes.eqHigh);
+            nodes.eqHigh.connect(nodes.eqWet);
+            nodes.eqIn.connect(nodes.eqDry);
+            nodes.eqWet.connect(nodes.eqOut); nodes.eqDry.connect(nodes.eqOut);
+
+            nodes.delIn = context.createGain();
+            nodes.delNode = context.createDelay(2.0);
+            nodes.delFb = context.createGain();
+            nodes.delWet = context.createGain(); nodes.delDry = context.createGain(); nodes.delOut = context.createGain();
+
+            nodes.eqOut.connect(nodes.delIn);
+            nodes.delIn.connect(nodes.delNode);
+            nodes.delNode.connect(nodes.delFb); nodes.delFb.connect(nodes.delNode); 
+            nodes.delNode.connect(nodes.delWet);
+            nodes.delIn.connect(nodes.delDry);
+            nodes.delWet.connect(nodes.delOut); nodes.delDry.connect(nodes.delOut);
+
+            nodes.revIn = context.createGain();
+            nodes.revPre = context.createDelay(1.0);
+            nodes.revEqL = context.createBiquadFilter(); nodes.revEqL.type = 'lowshelf'; nodes.revEqL.frequency.value = 300;
+            nodes.revEqM = context.createBiquadFilter(); nodes.revEqM.type = 'peaking'; nodes.revEqM.frequency.value = 1500; nodes.revEqM.Q.value = 1;
+            nodes.revEqH = context.createBiquadFilter(); nodes.revEqH.type = 'highshelf'; nodes.revEqH.frequency.value = 5000;
+            nodes.revConv = context.createConvolver();
+            nodes.revWet = context.createGain(); nodes.revDry = context.createGain(); nodes.revOut = context.createGain();
+
+            nodes.delOut.connect(nodes.revIn);
+            nodes.revIn.connect(nodes.revPre);
+            nodes.revPre.connect(nodes.revEqL); nodes.revEqL.connect(nodes.revEqM); nodes.revEqM.connect(nodes.revEqH);
+            nodes.revEqH.connect(nodes.revConv); nodes.revConv.connect(nodes.revWet);
+            nodes.revIn.connect(nodes.revDry);
+            nodes.revWet.connect(nodes.revOut); nodes.revDry.connect(nodes.revOut);
+
+            nodes.normIn = context.createGain();
+            nodes.normComp = context.createDynamicsCompressor();
+            nodes.normWet = context.createGain(); nodes.normDry = context.createGain();
+            
+            nodes.revOut.connect(nodes.normIn);
+            nodes.normIn.connect(nodes.normComp); nodes.normComp.connect(nodes.normWet);
+            nodes.normIn.connect(nodes.normDry);
+
+            nodes.masterOut = context.createGain();
+            nodes.normWet.connect(nodes.masterOut); 
+            nodes.normDry.connect(nodes.masterOut);
+            nodes.globalDry.connect(nodes.masterOut);
+
+            nodes.masterOut.connect(context.destination);
+
+            return nodes;
+        }
+
+        // Display Formatting Helper
+        function formatNumber(num, decimals = 1) {
+            return parseFloat(num).toFixed(decimals);
+        }
+
+        // Synchronise Data Displays and Serialise Export
+        function updateDisplays() {
+            // Noise Reduction (Inverting for display, so reduction shows as a negative dB value)
+            ui.vals.nr.sub.textContent = `-${formatNumber(ui.noise.sub.value, 0)} dB`;
+            ui.vals.nr.bass.textContent = `-${formatNumber(ui.noise.bass.value, 0)} dB`;
+            ui.vals.nr.low.textContent = `-${formatNumber(ui.noise.low.value, 0)} dB`;
+            ui.vals.nr.mid.textContent = `-${formatNumber(ui.noise.mid.value, 0)} dB`;
+            ui.vals.nr.high.textContent = `-${formatNumber(ui.noise.high.value, 0)} dB`;
+            ui.vals.nr.uhigh.textContent = `-${formatNumber(ui.noise.uhigh.value, 0)} dB`;
+
+            // EQ
+            ui.vals.eq.l.textContent = `${formatNumber(ui.eq.l.value)} dB`;
+            ui.vals.eq.m.textContent = `${formatNumber(ui.eq.m.value)} dB`;
+            ui.vals.eq.h.textContent = `${formatNumber(ui.eq.h.value)} dB`;
+
+            // Delay
+            ui.vals.delay.time.textContent = `${formatNumber(ui.delay.time.value * 1000, 0)} ms`;
+            ui.vals.delay.fb.textContent = `${formatNumber(ui.delay.fb.value * 100, 0)} %`;
+            ui.vals.delay.mix.textContent = `${formatNumber(ui.delay.mix.value * 100, 0)} %`;
+
+            // Reverb
+            ui.vals.reverb.predelay.textContent = `${formatNumber(ui.reverb.predelay.value * 1000, 0)} ms`;
+            ui.vals.reverb.decay.textContent = `${formatNumber(ui.reverb.decay.value)} s`;
+            ui.vals.reverb.mix.textContent = `${formatNumber(ui.reverb.mix.value * 100, 0)} %`;
+            ui.vals.reverb.eqL.textContent = `${formatNumber(ui.reverb.eqL.value)} dB`;
+            ui.vals.reverb.eqM.textContent = `${formatNumber(ui.reverb.eqM.value)} dB`;
+            ui.vals.reverb.eqH.textContent = `${formatNumber(ui.reverb.eqH.value)} dB`;
+
+            // Normalisation
+            ui.vals.norm.thresh.textContent = `${formatNumber(ui.norm.thresh.value, 0)} dB`;
+            ui.vals.norm.ratio.textContent = `${formatNumber(ui.norm.ratio.value, 1)}:1`;
+            ui.vals.norm.attack.textContent = `${formatNumber(ui.norm.attack.value * 1000, 0)} ms`;
+            ui.vals.norm.release.textContent = `${formatNumber(ui.norm.release.value * 1000, 0)} ms`;
+            ui.vals.norm.makeup.textContent = `${formatNumber(ui.norm.makeup.value, 0)} dB`;
+            ui.normAuto.val.textContent = `${formatNumber(state.norm.autoAmount * 100, 0)} %`;
+
+            // Serialise to Text Area
+            const exportData = 
+`--- SYSTEM STATE EXPORT ---
+Global FX Enabled: ${globalFxEnabled ? 'ON' : 'OFF'}
+Global Dry/Wet Mix: ${formatNumber(ui.globalMix.value * 100, 0)}%
+
+[Parametric Noise Reduction] - Status: ${state.noise.active ? 'ON' : 'OFF'}
+Sub (60Hz): -${ui.noise.sub.value} dB
+Bass (150Hz): -${ui.noise.bass.value} dB
+Low (350Hz): -${ui.noise.low.value} dB
+Mid (1kHz): -${ui.noise.mid.value} dB
+High (4kHz): -${ui.noise.high.value} dB
+U-High (10kHz): -${ui.noise.uhigh.value} dB
+
+[Tone Equaliser] - Status: ${state.eq.active ? 'ON' : 'OFF'}
+Low (250Hz): ${ui.eq.l.value} dB
+Mid (1kHz): ${ui.eq.m.value} dB
+High (4kHz): ${ui.eq.h.value} dB
+
+[Delay] - Status: ${state.delay.active ? 'ON' : 'OFF'}
+Time: ${formatNumber(ui.delay.time.value * 1000, 0)} ms
+Feedback: ${formatNumber(ui.delay.fb.value * 100, 0)}%
+Mix: ${formatNumber(ui.delay.mix.value * 100, 0)}%
+
+[Space & Reverb] - Status: ${state.reverb.active ? 'ON' : 'OFF'}
+Pre-Delay: ${formatNumber(ui.reverb.predelay.value * 1000, 0)} ms
+Decay Time: ${ui.reverb.decay.value} s
+EQ Low (300Hz): ${ui.reverb.eqL.value} dB
+EQ Mid (1.5kHz): ${ui.reverb.eqM.value} dB
+EQ High (5kHz): ${ui.reverb.eqH.value} dB
+Mix: ${formatNumber(ui.reverb.mix.value * 100, 0)}%
+
+[Mastering Dynamics] - Status: ${state.norm.active ? 'ON' : 'OFF'}${state.norm.auto ? `\nAuto Master: ON (${formatNumber(state.norm.autoAmount * 100, 0)}% emphasis)` : ''}
+Threshold: ${formatNumber(ui.norm.thresh.value, 0)} dB
+Ratio: ${formatNumber(ui.norm.ratio.value, 1)}:1
+Attack: ${formatNumber(ui.norm.attack.value * 1000, 0)} ms
+Release: ${formatNumber(ui.norm.release.value * 1000, 0)} ms
+Makeup Gain: ${formatNumber(ui.norm.makeup.value, 0)} dB`;
+
+            ui.settingsExport.value = exportData;
+        }
+
+        // Apply UI Values to a Specific Graph Instance
+        function applyParamsToGraph(nodes) {
+            if (!nodes) return;
+
+            const globalMixValue = parseFloat(ui.globalMix.value);
+            const actualMix = globalFxEnabled ? globalMixValue : 0;
+            nodes.globalWet.gain.value = Math.cos((1.0 - actualMix) * 0.5 * Math.PI);
+            nodes.globalDry.gain.value = Math.cos(actualMix * 0.5 * Math.PI);
+
+            nodes.nrWet.gain.value = state.noise.active ? 1 : 0;
+            nodes.nrDry.gain.value = state.noise.active ? 0 : 1;
+            nodes.nrSub.gain.value = -parseFloat(ui.noise.sub.value);
+            nodes.nrBass.gain.value = -parseFloat(ui.noise.bass.value);
+            nodes.nrLow.gain.value = -parseFloat(ui.noise.low.value);
+            nodes.nrMid.gain.value = -parseFloat(ui.noise.mid.value);
+            nodes.nrHigh.gain.value = -parseFloat(ui.noise.high.value);
+            nodes.nrUhigh.gain.value = -parseFloat(ui.noise.uhigh.value);
+
+            nodes.eqWet.gain.value = state.eq.active ? 1 : 0;
+            nodes.eqDry.gain.value = state.eq.active ? 0 : 1;
+            nodes.eqLow.gain.value = parseFloat(ui.eq.l.value);
+            nodes.eqMid.gain.value = parseFloat(ui.eq.m.value);
+            nodes.eqHigh.gain.value = parseFloat(ui.eq.h.value);
+
+            const delMix = parseFloat(ui.delay.mix.value);
+            nodes.delWet.gain.value = state.delay.active ? Math.cos((1.0 - delMix) * 0.5 * Math.PI) : 0;
+            nodes.delDry.gain.value = state.delay.active ? Math.cos(delMix * 0.5 * Math.PI) : 1;
+            nodes.delNode.delayTime.value = parseFloat(ui.delay.time.value);
+            nodes.delFb.gain.value = parseFloat(ui.delay.fb.value);
+
+            nodes.revPre.delayTime.value = parseFloat(ui.reverb.predelay.value);
+            nodes.revEqL.gain.value = parseFloat(ui.reverb.eqL.value);
+            nodes.revEqM.gain.value = parseFloat(ui.reverb.eqM.value);
+            nodes.revEqH.gain.value = parseFloat(ui.reverb.eqH.value);
+
+            const revMix = parseFloat(ui.reverb.mix.value);
+            nodes.revWet.gain.value = state.reverb.active ? Math.cos((1.0 - revMix) * 0.5 * Math.PI) : 0;
+            nodes.revDry.gain.value = state.reverb.active ? Math.cos(revMix * 0.5 * Math.PI) : 1;
+
+            const newDecay = parseFloat(ui.reverb.decay.value);
+            if (!nodes._lastDecay || nodes._lastDecay !== newDecay) {
+                const length = Math.max(1, nodes.revConv.context.sampleRate * newDecay);
+                const impulse = nodes.revConv.context.createBuffer(2, length, nodes.revConv.context.sampleRate);
+                for (let i = 0; i < 2; i++) {
+                    const channel = impulse.getChannelData(i);
+                    for (let j = 0; j < length; j++) { channel[j] = (Math.random() * 2 - 1) * Math.pow(1 - j / length, 4); }
+                }
+                nodes.revConv.buffer = impulse;
+                nodes._lastDecay = newDecay;
+            }
+
+            nodes.normWet.gain.value = state.norm.active ? 1 : 0;
+            nodes.normDry.gain.value = state.norm.active ? 0 : 1;
+            
+            nodes.normComp.threshold.value = parseFloat(ui.norm.thresh.value);
+            nodes.normComp.ratio.value = parseFloat(ui.norm.ratio.value);
+            nodes.normComp.attack.value = parseFloat(ui.norm.attack.value);
+            nodes.normComp.release.value = parseFloat(ui.norm.release.value);
+            
+            const makeupDb = parseFloat(ui.norm.makeup.value);
+            const linearGain = Math.pow(10, makeupDb / 20);
+            nodes.normWet.gain.value = state.norm.active ? linearGain : 0;
+
+            updateDisplays();
+        }
+
+        function updateLiveParams() {
+            applyParamsToGraph(liveGraph);
+            updateDisplays(); // Fallback to update visual text even if graph is not built yet
+        }
+
+        // ============================================================
+        // Auto Master — whole-file analysis + macro dry→wet mapping
+        // ============================================================
+
+        // Clamp helper.
+        const clamp = (x, lo, hi) => Math.min(hi, Math.max(lo, x));
+
+        // Measure the whole decoded buffer: peak, RMS (loudness), crest factor,
+        // and an estimate of the noise floor (the quietest sustained sections).
+        // Runs once per file on load. Mono-sums channels for the measurement.
+        function analyzeBuffer(buffer) {
+            const chs = buffer.numberOfChannels;
+            const len = buffer.length;
+            const data = [];
+            for (let c = 0; c < chs; c++) data.push(buffer.getChannelData(c));
+
+            let peak = 0;
+            let sumSq = 0;
+
+            // Block-RMS series (~20ms blocks) so we can estimate the noise floor
+            // from the quietest blocks rather than absolute silence.
+            const blockSize = Math.max(1, Math.floor(buffer.sampleRate * 0.02));
+            const blockRms = [];
+            let blockAcc = 0, blockCount = 0;
+
+            for (let i = 0; i < len; i++) {
+                let s = 0;
+                for (let c = 0; c < chs; c++) s += data[c][i];
+                s /= chs;
+                const a = Math.abs(s);
+                if (a > peak) peak = a;
+                const sq = s * s;
+                sumSq += sq;
+                blockAcc += sq;
+                if (++blockCount === blockSize) {
+                    blockRms.push(Math.sqrt(blockAcc / blockSize));
+                    blockAcc = 0; blockCount = 0;
+                }
+            }
+            if (blockCount > 0) blockRms.push(Math.sqrt(blockAcc / blockCount));
+
+            const rms = Math.sqrt(sumSq / len);
+
+            // Noise floor: average of the quietest 10% of (non-zero) blocks.
+            const nonZero = blockRms.filter(v => v > 1e-7).sort((a, b) => a - b);
+            let noiseFloor = nonZero.length ? nonZero[Math.floor(nonZero.length * 0.10)] : 1e-5;
+            if (!isFinite(noiseFloor) || noiseFloor <= 0) noiseFloor = 1e-5;
+
+            const toDb = v => 20 * Math.log10(Math.max(v, 1e-7));
+            const peakDb = toDb(peak);
+            const rmsDb = toDb(rms);
+            const noiseDb = toDb(noiseFloor);
+            const crest = peakDb - rmsDb;          // dynamic range indicator
+            const snr = rmsDb - noiseDb;           // signal vs noise headroom
+
+            return { peak, rms, noiseFloor, peakDb, rmsDb, noiseDb, crest, snr };
+        }
+
+        // From the measured stats, derive two parameter sets for the compressor:
+        //  - `off`:      effectively transparent (the 0% / fully-dry end)
+        //  - `emphasis`: an aggressive, loud "emphasis" master (the 100% end)
+        // The emphasis target is tuned to the track: a high-crest (dynamic) track
+        // gets a lower threshold + higher ratio; makeup gain is set to recover the
+        // level lost, so louder material isn't pushed into hard distortion.
+        function computeAutoProfiles(stats) {
+            // OFF end: a benign compressor that barely touches the signal.
+            const off = { thresh: -6, ratio: 1.2, attack: 0.020, release: 0.300, makeup: 0 };
+
+            // EMPHASIS end:
+            // Threshold sits a bit below RMS so the body of the track is engaged;
+            // clamp to a sane window. More dynamic (higher crest) => dig deeper.
+            const threshTarget = clamp(stats.rmsDb - 6 - (stats.crest - 12) * 0.5, -50, -10);
+            // Ratio scales with crest: punchy/dynamic material gets squeezed harder.
+            const ratioTarget = clamp(3 + (stats.crest - 10) * 0.5, 3, 12);
+            // Fast-ish attack to catch transients, musical release.
+            const attackTarget = 0.003;
+            const releaseTarget = 0.150;
+            // Makeup: recover gain reduction so emphasis = louder + denser, with a
+            // little extra push, capped to the slider's 24 dB range.
+            const gainReduction = Math.max(0, (threshTarget - stats.rmsDb)) * (1 - 1 / ratioTarget);
+            const makeupTarget = clamp(-gainReduction + (stats.peakDb < -1 ? -stats.peakDb : 0) + 3, 0, 24);
+
+            const emphasis = {
+                thresh: Math.round(threshTarget),
+                ratio: Math.round(ratioTarget * 10) / 10,
+                attack: attackTarget,
+                release: releaseTarget,
+                makeup: Math.round(makeupTarget)
+            };
+
+            return { off, emphasis };
+        }
+
+        // Linear-interpolate each compressor parameter between the off and
+        // emphasis profiles by `amount` (0..1) and write them to the manual
+        // sliders, so the UI visibly reflects what Auto is doing.
+        function applyAutoToManualSliders(amount) {
+            if (!autoAnalysis) return;
+            const { off, emphasis } = autoAnalysis.profiles;
+            const lerp = (a, b) => a + (b - a) * amount;
+
+            ui.norm.thresh.value  = lerp(off.thresh,  emphasis.thresh);
+            ui.norm.ratio.value   = lerp(off.ratio,   emphasis.ratio);
+            ui.norm.attack.value  = lerp(off.attack,  emphasis.attack);
+            ui.norm.release.value = lerp(off.release, emphasis.release);
+            ui.norm.makeup.value  = lerp(off.makeup,  emphasis.makeup);
+        }
+
+        // Reflect Auto on/off in the UI: button highlight, macro panel visibility,
+        // and locking (disable + dim) the manual sliders while Auto is driving.
+        function renderAutoState() {
+            const on = state.norm.auto;
+            ui.normAuto.btn.classList.toggle('active', on);
+            ui.normAuto.panel.classList.toggle('hidden', !on);
+            ui.normAuto.manualGrid.classList.toggle('opacity-40', on);
+            ui.normAuto.manualGrid.classList.toggle('pointer-events-none', on);
+            [ui.norm.thresh, ui.norm.ratio, ui.norm.attack, ui.norm.release, ui.norm.makeup]
+                .forEach(s => { s.disabled = on; });
+            ui.normAuto.amount.value = state.norm.autoAmount;
+        }
+
+        // Update the little info line under the macro slider.
+        function renderAutoInfo() {
+            if (!ui.normAuto.info) return;
+            if (!autoAnalysis) { ui.normAuto.info.textContent = "Load a track to analyse."; return; }
+            const s = autoAnalysis.stats;
+            ui.normAuto.info.textContent =
+                `Analysed · peak ${s.peakDb.toFixed(1)} dB · loudness ${s.rmsDb.toFixed(1)} dB · dynamics ${s.crest.toFixed(1)} dB · noise ${s.noiseDb.toFixed(0)} dB`;
+        }
+
+        // Run analysis for the current buffer and refresh Auto UI. Cheap enough
+        // to run synchronously on load for typical files.
+        function runAutoAnalysis() {
+            if (!audioBuffer) { autoAnalysis = null; renderAutoInfo(); return; }
+            const stats = analyzeBuffer(audioBuffer);
+            autoAnalysis = { stats, profiles: computeAutoProfiles(stats) };
+            renderAutoInfo();
+            if (state.norm.auto) applyAutoToManualSliders(state.norm.autoAmount);
+        }
+
+        // File Processing & Playback
+        const AUDIO_EXT = /\.(wav|mp3|aif|aiff|flac|ogg|oga|m4a|aac|webm)$/i;
+
+        function setFileStatus(msg, isError = false) {
+            ui.fileStatus.textContent = msg || "";
+            ui.fileStatus.classList.toggle('text-red-400', isError);
+            ui.fileStatus.classList.toggle('text-zinc-500', !isError);
+        }
+
+        function processFile(file) {
+            if (!file) return;
+            // Windows often reports an empty/wrong MIME type for valid audio, so
+            // accept anything whose MIME starts with "audio" OR whose name has an
+            // audio extension. Only reject files that clearly aren't audio.
+            const looksLikeAudio = (file.type && file.type.startsWith('audio')) || AUDIO_EXT.test(file.name);
+            if (!looksLikeAudio) {
+                setFileStatus(`"${file.name}" doesn't look like an audio file.`, true);
+                return;
+            }
+
+            ui.fileName.textContent = file.name;
+            setFileStatus("Decoding…");
+
+            const reader = new FileReader();
+            reader.onerror = function() {
+                setFileStatus("Couldn't read that file. It may be locked or unreadable.", true);
+            };
+            reader.onload = function(e) {
+                if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+                if (!liveGraph) liveGraph = createDSPGraph(audioCtx);
+
+                // decodeAudioData's promise form gives us a real error on failure.
+                audioCtx.decodeAudioData(e.target.result)
+                    .then(function(buffer) {
+                        audioBuffer = buffer;
+                        ui.interface.classList.remove('hidden');
+                        ui.transport.classList.remove('hidden');
+                        ui.dropZone.classList.remove('flex-1');
+                        ui.dropZone.classList.add('w-1/3');
+                        resetPlayback();
+                        drawWaveform();
+                        updateTimeline();
+                        runAutoAnalysis();
+                        loadPresetsFromStorage();
+                        updateLiveParams();
+                        setFileStatus(`Loaded · ${buffer.numberOfChannels === 2 ? 'stereo' : 'mono'} · ${(buffer.sampleRate/1000).toFixed(1)} kHz · ${formatTime(buffer.duration)}`);
+                    })
+                    .catch(function(err) {
+                        console.error('decodeAudioData failed:', err);
+                        setFileStatus(`Couldn't decode "${file.name}". This audio format isn't supported by your browser — try a standard WAV or MP3.`, true);
+                    });
+            };
+            reader.readAsArrayBuffer(file);
+        }
+
+        // --- Waveform & Timeline ---
+        function formatTime(seconds) {
+            if (!isFinite(seconds) || seconds < 0) seconds = 0;
+            const m = Math.floor(seconds / 60);
+            const s = Math.floor(seconds % 60);
+            return `${m}:${s.toString().padStart(2, '0')}`;
+        }
+
+        // Returns the current playback position in seconds (0..duration).
+        function currentPlaybackTime() {
+            if (!audioBuffer) return 0;
+            const t = isPlaying ? (audioCtx.currentTime - startTime) : startOffset;
+            return Math.min(audioBuffer.duration, Math.max(0, t));
+        }
+
+        function drawWaveform() {
+            const canvas = ui.waveformCanvas;
+            if (!canvas || !audioBuffer) return;
+
+            // Match the backing store to the element's pixel size (crisp on HiDPI).
+            const dpr = window.devicePixelRatio || 1;
+            const rect = ui.waveformWrap.getBoundingClientRect();
+            const w = Math.max(1, Math.floor(rect.width));
+            const h = Math.max(1, Math.floor(rect.height));
+            canvas.width = w * dpr;
+            canvas.height = h * dpr;
+
+            const ctx = canvas.getContext('2d');
+            ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+            ctx.clearRect(0, 0, w, h);
+
+            // Peak-per-pixel summary over channel 0 (representative enough for a guide).
+            const data = audioBuffer.getChannelData(0);
+            const step = Math.max(1, Math.floor(data.length / w));
+            const mid = h / 2;
+
+            ctx.fillStyle = '#3f3f46'; // zinc-700
+            for (let x = 0; x < w; x++) {
+                let min = 1.0, max = -1.0;
+                const start = x * step;
+                for (let i = 0; i < step; i++) {
+                    const v = data[start + i] || 0;
+                    if (v < min) min = v;
+                    if (v > max) max = v;
+                }
+                const yMax = (1 - max) * mid;
+                const barH = Math.max(1, (max - min) * mid);
+                ctx.fillRect(x, yMax, 1, barH);
+            }
+        }
+
+        // Single rAF loop that advances the playhead + time readouts while playing.
+        let timelineRaf = null;
+        function updateTimeline() {
+            if (!audioBuffer) return;
+            const t = currentPlaybackTime();
+            const frac = audioBuffer.duration ? (t / audioBuffer.duration) : 0;
+            ui.playhead.style.left = (frac * 100) + '%';
+            ui.timeCurrent.textContent = formatTime(t);
+            ui.timeTotal.textContent = formatTime(audioBuffer.duration);
+
+            if (isPlaying) {
+                timelineRaf = requestAnimationFrame(updateTimeline);
+            } else {
+                timelineRaf = null;
+            }
+        }
+
+        function startTimelineLoop() {
+            if (timelineRaf === null) timelineRaf = requestAnimationFrame(updateTimeline);
+        }
+
+        // Seek to a fraction (0..1) of the track, resuming playback if it was playing.
+        function seekToFraction(frac) {
+            if (!audioBuffer) return;
+            frac = Math.min(1, Math.max(0, frac));
+            const wasPlaying = isPlaying;
+            if (isPlaying) {
+                isPlaying = false;          // suppress onended offset reset
+                try { liveSourceNode.stop(); } catch (e) {}
+            }
+            startOffset = frac * audioBuffer.duration;
+            if (wasPlaying) {
+                playAudio();
+            } else {
+                updateTimeline();           // reflect the new position immediately
+            }
+        }
+
+        function playAudio() {
+            if (!audioBuffer || isPlaying) return;
+            if (audioCtx.state === 'suspended') audioCtx.resume();
+
+            liveSourceNode = audioCtx.createBufferSource();
+            liveSourceNode.buffer = audioBuffer;
+            liveSourceNode.loop = isLooping;
+            liveSourceNode.connect(liveGraph.graphInput);
+
+            liveSourceNode.start(0, startOffset);
+            startTime = audioCtx.currentTime - startOffset;
+            isPlaying = true;
+            startTimelineLoop();
+
+            liveSourceNode.onended = () => {
+                if (isPlaying && !isLooping) {
+                    isPlaying = false;
+                    startOffset = 0;
+                    updateTimeline(); // snap playhead back to start
+                }
+            };
+        }
+
+        function pauseAudio() {
+            if (!isPlaying) return;
+            liveSourceNode.stop();
+            startOffset = (audioCtx.currentTime - startTime) % audioBuffer.duration;
+            isPlaying = false;
+            updateTimeline();
+        }
+
+        function resetPlayback() {
+            if (isPlaying) liveSourceNode.stop();
+            isPlaying = false;
+            startOffset = 0;
+            if (audioBuffer) updateTimeline();
+        }
+
+        // Export Functionality
+        const EXPORT_BTN_HTML = `<svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/></svg> EXPORT`;
+
+        // Render the current FX chain to an AudioBuffer via the offline context.
+        async function renderProcessedBuffer() {
+            const offlineCtx = new OfflineAudioContext(audioBuffer.numberOfChannels, audioBuffer.length, audioBuffer.sampleRate);
+            const offlineGraph = createDSPGraph(offlineCtx);
+            applyParamsToGraph(offlineGraph);
+
+            const offlineSource = offlineCtx.createBufferSource();
+            offlineSource.buffer = audioBuffer;
+            offlineSource.connect(offlineGraph.graphInput);
+            offlineSource.start();
+
+            return offlineCtx.startRendering();
+        }
+
+        // Save a Blob: native save dialogue (name + location) where supported,
+        // otherwise a plain download. `types` describes the format for the picker.
+        async function saveBlob(blob, suggestedFileName, types) {
+            try {
+                if (window.showSaveFilePicker) {
+                    const handle = await window.showSaveFilePicker({ suggestedName: suggestedFileName, types });
+                    const writable = await handle.createWritable();
+                    await writable.write(blob);
+                    await writable.close();
+                    return;
+                }
+                throw new Error('no-fs-access'); // jump to download fallback
+            } catch (err) {
+                if (err.name === 'AbortError') return; // user cancelled — do nothing
+                // Fallback: trigger a normal download to the browser's download folder.
+                const url = window.URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.style.display = 'none';
+                a.href = url;
+                a.download = suggestedFileName;
+                document.body.appendChild(a);
+                a.click();
+                a.remove();
+                window.URL.revokeObjectURL(url);
+            }
+        }
+
+        // Encode an AudioBuffer to MP3 (CBR 192 kbps) using lamejs. Returns a Blob.
+        function audioBufferToMp3(buffer, kbps = 192) {
+            if (typeof lamejs === 'undefined' || !lamejs.Mp3Encoder) {
+                throw new Error('MP3 encoder unavailable');
+            }
+            const channels = Math.min(2, buffer.numberOfChannels);
+            const sampleRate = buffer.sampleRate;
+            const encoder = new lamejs.Mp3Encoder(channels, sampleRate, kbps);
+
+            // Float [-1,1] -> Int16 PCM.
+            const toInt16 = (f32) => {
+                const out = new Int16Array(f32.length);
+                for (let i = 0; i < f32.length; i++) {
+                    const s = Math.max(-1, Math.min(1, f32[i]));
+                    out[i] = s < 0 ? s * 0x8000 : s * 0x7FFF;
+                }
+                return out;
+            };
+
+            const left = toInt16(buffer.getChannelData(0));
+            const right = channels === 2 ? toInt16(buffer.getChannelData(1)) : null;
+
+            const blockSize = 1152; // samples per MP3 frame
+            const data = [];
+            for (let i = 0; i < left.length; i += blockSize) {
+                const l = left.subarray(i, i + blockSize);
+                const buf = right
+                    ? encoder.encodeBuffer(l, right.subarray(i, i + blockSize))
+                    : encoder.encodeBuffer(l);
+                if (buf.length > 0) data.push(new Int8Array(buf));
+            }
+            const end = encoder.flush();
+            if (end.length > 0) data.push(new Int8Array(end));
+
+            return new Blob(data, { type: 'audio/mpeg' });
+        }
+
+        // Main export: render once, encode to the chosen format, then save.
+        async function exportAudio(format) {
+            if (!audioBuffer) return;
+            ui.btnExport.textContent = "RENDERING…";
+            ui.btnExport.disabled = true;
+
+            try {
+                const rendered = await renderProcessedBuffer();
+                const baseName = ui.fileName.textContent.replace(/\.[^/.]+$/, "");
+
+                let blob, suggestedFileName, types;
+                if (format === 'mp3') {
+                    ui.btnExport.textContent = "ENCODING MP3…";
+                    blob = audioBufferToMp3(rendered);
+                    suggestedFileName = `Processed_${baseName}.mp3`;
+                    types = [{ description: 'MP3 audio file', accept: { 'audio/mpeg': ['.mp3'] } }];
+                } else {
+                    const wavData = audioBufferToWav(rendered);
+                    blob = new Blob([new DataView(wavData)], { type: 'audio/wav' });
+                    suggestedFileName = `Processed_${baseName}.wav`;
+                    types = [{ description: 'WAV audio file', accept: { 'audio/wav': ['.wav'] } }];
+                }
+
+                await saveBlob(blob, suggestedFileName, types);
+            } catch (err) {
+                console.error('Export failed:', err);
+                alert(`Export failed: ${err.message}`);
+            } finally {
+                ui.btnExport.innerHTML = EXPORT_BTN_HTML;
+                ui.btnExport.disabled = false;
+            }
+        }
+
+        function openExportModal() {
+            if (!audioBuffer) return;
+            // Disable MP3 if the encoder didn't load; keep the user informed.
+            const mp3Available = typeof lamejs !== 'undefined' && !!lamejs.Mp3Encoder;
+            ui.btnExportMp3.disabled = !mp3Available;
+            ui.btnExportMp3.classList.toggle('opacity-40', !mp3Available);
+            ui.btnExportMp3.classList.toggle('cursor-not-allowed', !mp3Available);
+            ui.btnExportMp3.title = mp3Available ? '' : 'MP3 encoder failed to load — WAV is still available';
+            ui.exportModal.classList.remove('hidden');
+        }
+
+        function closeExportModal() {
+            ui.exportModal.classList.add('hidden');
+        }
+
+        function audioBufferToWav(buffer) {
+            const numChannels = buffer.numberOfChannels;
+            const sampleRate = buffer.sampleRate;
+            const format = 1;
+            const bitDepth = 16;
+            
+            let result;
+            if (numChannels === 2) {
+                result = interleave(buffer.getChannelData(0), buffer.getChannelData(1));
+            } else {
+                result = buffer.getChannelData(0);
+            }
+
+            const bufferSize = result.length * (bitDepth / 8);
+            const arrayBuffer = new ArrayBuffer(44 + bufferSize);
+            const view = new DataView(arrayBuffer);
+
+            writeString(view, 0, 'RIFF');
+            view.setUint32(4, 36 + bufferSize, true);
+            writeString(view, 8, 'WAVE');
+            writeString(view, 12, 'fmt ');
+            view.setUint32(16, 16, true);
+            view.setUint16(20, format, true);
+            view.setUint16(22, numChannels, true);
+            view.setUint32(24, sampleRate, true);
+            view.setUint32(28, sampleRate * numChannels * (bitDepth / 8), true);
+            view.setUint16(32, numChannels * (bitDepth / 8), true);
+            view.setUint16(34, bitDepth, true);
+            writeString(view, 36, 'data');
+            view.setUint32(40, bufferSize, true);
+
+            floatTo16BitPCM(view, 44, result);
+            return arrayBuffer;
+        }
+
+        function interleave(inputL, inputR) {
+            const length = inputL.length + inputR.length;
+            const result = new Float32Array(length);
+            let index = 0, inputIndex = 0;
+            while (index < length) {
+                result[index++] = inputL[inputIndex];
+                result[index++] = inputR[inputIndex];
+                inputIndex++;
+            }
+            return result;
+        }
+
+        function writeString(view, offset, string) {
+            for (let i = 0; i < string.length; i++) { view.setUint8(offset + i, string.charCodeAt(i)); }
+        }
+
+        function floatTo16BitPCM(output, offset, input) {
+            for (let i = 0; i < input.length; i++, offset += 2) {
+                const s = Math.max(-1, Math.min(1, input[i]));
+                output.setInt16(offset, s < 0 ? s * 0x8000 : s * 0x7FFF, true);
+            }
+        }
+
+        // Preset Management
+        function openPresetModal(isRename = false, targetName = "") {
+            isRenaming = isRename;
+            renamingTarget = targetName;
+            
+            if (isRenaming) {
+                ui.modalInput.value = targetName;
+                ui.modalTitle.textContent = "Rename Preset";
+                ui.btnModalSave.textContent = "Rename";
+            } else {
+                ui.modalInput.value = `Preset ${new Date().toLocaleTimeString()}`;
+                ui.modalTitle.textContent = "Save FX Preset";
+                ui.btnModalSave.textContent = "Save";
+            }
+
+            ui.modalError.classList.remove('opacity-100');
+            ui.modalError.classList.add('opacity-0');
+            ui.modal.classList.remove('hidden');
+        }
+
+        function closePresetModal() {
+            ui.modal.classList.add('hidden');
+        }
+
+        function savePreset() {
+            const presetName = ui.modalInput.value.trim();
+            if (!presetName) return;
+
+            let presets = JSON.parse(localStorage.getItem('audio_presets') || '[]');
+            
+            const exists = presets.some(p => p.name.toLowerCase() === presetName.toLowerCase() && (!isRenaming || p.name !== renamingTarget));
+            
+            if (exists) {
+                ui.modalError.textContent = "Name already exists. Please choose a different name.";
+                ui.modalError.classList.remove('opacity-0');
+                ui.modalError.classList.add('opacity-100');
+                return;
+            }
+
+            if (isRenaming) {
+                const presetIndex = presets.findIndex(p => p.name === renamingTarget);
+                if (presetIndex > -1) {
+                    presets[presetIndex].name = presetName;
+                    localStorage.setItem('audio_presets', JSON.stringify(presets));
+                    if (currentLoadedPreset === renamingTarget) currentLoadedPreset = presetName;
+                    loadPresetsFromStorage();
+                }
+                closePresetModal();
+                return;
+            }
+
+            const presetData = {
+                name: presetName,
+                state: JSON.parse(JSON.stringify(state)),
+                values: {
+                    noise: { sub: ui.noise.sub.value, bass: ui.noise.bass.value, low: ui.noise.low.value, mid: ui.noise.mid.value, high: ui.noise.high.value, uhigh: ui.noise.uhigh.value },
+                    eq: { l: ui.eq.l.value, m: ui.eq.m.value, h: ui.eq.h.value },
+                    delay: { time: ui.delay.time.value, fb: ui.delay.fb.value, mix: ui.delay.mix.value },
+                    reverb: { 
+                        predelay: ui.reverb.predelay.value, decay: ui.reverb.decay.value, mix: ui.reverb.mix.value,
+                        eqL: ui.reverb.eqL.value, eqM: ui.reverb.eqM.value, eqH: ui.reverb.eqH.value
+                    },
+                    norm: { 
+                        thresh: ui.norm.thresh.value, ratio: ui.norm.ratio.value, 
+                        attack: ui.norm.attack.value, release: ui.norm.release.value, 
+                        makeup: ui.norm.makeup.value 
+                    }
+                }
+            };
+
+            presets.push(presetData);
+            localStorage.setItem('audio_presets', JSON.stringify(presets));
+            currentLoadedPreset = presetName;
+            loadPresetsFromStorage();
+            closePresetModal();
+        }
+
+        function loadPresetsFromStorage() {
+            const presets = JSON.parse(localStorage.getItem('audio_presets') || '[]');
+            ui.presetListContainer.innerHTML = '';
+            
+            if (presets.length === 0) {
+                ui.presetListContainer.innerHTML = '<p class="text-sm text-zinc-500 text-center py-4">No presets saved yet.</p>';
+                return;
+            }
+
+            presets.forEach(p => {
+                const item = document.createElement('div');
+                item.className = "flex justify-between items-center bg-zinc-950 p-3 rounded-lg border border-zinc-800 group hover:border-zinc-600 transition-colors cursor-pointer";
+                
+                const nameSpan = document.createElement('span');
+                nameSpan.className = "text-sm text-zinc-300 group-hover:text-white flex-1 truncate pr-4";
+                nameSpan.textContent = p.name;
+                
+                if (p.name === currentLoadedPreset) {
+                    nameSpan.classList.add("text-blue-400");
+                    nameSpan.classList.remove("text-zinc-300");
+                }
+                
+                nameSpan.addEventListener('click', () => {
+                    applyPreset(p.name);
+                    ui.listModal.classList.add('hidden');
+                });
+
+                const renameBtn = document.createElement('button');
+                renameBtn.className = "text-xs px-2 py-1 bg-zinc-800 text-zinc-400 rounded opacity-0 group-hover:opacity-100 transition-opacity hover:text-white hover:bg-zinc-700";
+                renameBtn.textContent = "Rename";
+                renameBtn.addEventListener('click', (e) => {
+                    e.stopPropagation();
+                    openPresetModal(true, p.name);
+                });
+
+                item.appendChild(nameSpan);
+                item.appendChild(renameBtn);
+                ui.presetListContainer.appendChild(item);
+            });
+        }
+
+        function applyPreset(presetName) {
+            if (!presetName) return;
+            const presets = JSON.parse(localStorage.getItem('audio_presets') || '[]');
+            const preset = presets.find(p => p.name === presetName);
+            if (!preset) return;
+
+            currentLoadedPreset = presetName;
+            
+            ui.noise.sub.value = preset.values.noise.sub; ui.noise.bass.value = preset.values.noise.bass;
+            ui.noise.low.value = preset.values.noise.low; ui.noise.mid.value = preset.values.noise.mid;
+            ui.noise.high.value = preset.values.noise.high; ui.noise.uhigh.value = preset.values.noise.uhigh;
+            
+            ui.eq.l.value = preset.values.eq.l; ui.eq.m.value = preset.values.eq.m; ui.eq.h.value = preset.values.eq.h;
+            
+            ui.delay.time.value = preset.values.delay.time; ui.delay.fb.value = preset.values.delay.fb; ui.delay.mix.value = preset.values.delay.mix;
+            
+            if (preset.values.reverb.predelay !== undefined) {
+                ui.reverb.predelay.value = preset.values.reverb.predelay;
+                ui.reverb.decay.value = preset.values.reverb.decay;
+                ui.reverb.eqL.value = preset.values.reverb.eqL;
+                ui.reverb.eqM.value = preset.values.reverb.eqM;
+                ui.reverb.eqH.value = preset.values.reverb.eqH;
+            }
+            ui.reverb.mix.value = preset.values.reverb.mix;
+            
+            ui.norm.thresh.value = preset.values.norm.thresh;
+            ui.norm.ratio.value = preset.values.norm.ratio;
+            ui.norm.attack.value = preset.values.norm.attack;
+            ui.norm.release.value = preset.values.norm.release;
+            ui.norm.makeup.value = preset.values.norm.makeup;
+
+            state = preset.state;
+            // Back-compat: presets saved before Auto Master won't have these.
+            if (state.norm.auto === undefined) state.norm.auto = false;
+            if (state.norm.autoAmount === undefined) state.norm.autoAmount = 0;
+
+            syncTogglesToState();
+            // If the preset enabled Auto, make sure we have an analysis to drive it.
+            if (state.norm.auto && !autoAnalysis) runAutoAnalysis();
+            if (state.norm.auto) applyAutoToManualSliders(state.norm.autoAmount);
+            renderAutoState();
+
+            updateLiveParams();
+        }
+
+        // Global Event Listeners
+        ui.btnPlay.addEventListener('click', playAudio);
+        ui.btnPause.addEventListener('click', pauseAudio);
+        ui.btnStop.addEventListener('click', resetPlayback);
+        
+        ui.btnLoop.addEventListener('click', () => {
+            isLooping = !isLooping;
+            if (liveSourceNode) liveSourceNode.loop = isLooping;
+            ui.btnLoop.classList.toggle('text-blue-500', isLooping);
+            ui.btnLoop.classList.toggle('border-blue-500', isLooping);
+        });
+
+        ui.btnGlobalFx.addEventListener('click', () => {
+            globalFxEnabled = !globalFxEnabled;
+            ui.globalMix.value = globalFxEnabled ? 1 : 0;
+            ui.btnGlobalFx.classList.toggle('global-active', globalFxEnabled);
+            ui.btnGlobalFx.classList.toggle('bg-zinc-800', !globalFxEnabled);
+            ui.btnGlobalFx.classList.toggle('text-zinc-500', !globalFxEnabled);
+            ui.btnGlobalFx.textContent = globalFxEnabled ? "FX ENABLED" : "FX BYPASSED";
+            updateLiveParams();
+        });
+
+        ui.btnCopySettings.addEventListener('click', () => {
+            ui.settingsExport.select();
+            document.execCommand('copy');
+            const originalText = ui.btnCopySettings.textContent;
+            ui.btnCopySettings.textContent = "Copied!";
+            setTimeout(() => ui.btnCopySettings.textContent = originalText, 2000);
+        });
+
+        ui.btnExport.addEventListener('click', openExportModal);
+        ui.btnExportCancel.addEventListener('click', closeExportModal);
+        ui.btnExportWav.addEventListener('click', () => { closeExportModal(); exportAudio('wav'); });
+        ui.btnExportMp3.addEventListener('click', () => {
+            if (ui.btnExportMp3.disabled) return;
+            closeExportModal();
+            exportAudio('mp3');
+        });
+        // Click the dark backdrop to dismiss.
+        ui.exportModal.addEventListener('click', (e) => { if (e.target === ui.exportModal) closeExportModal(); });
+
+        // --- Auto Master controls ---
+        ui.normAuto.btn.addEventListener('click', () => {
+            state.norm.auto = !state.norm.auto;
+            if (state.norm.auto) {
+                // Auto only makes sense with the module engaged — turn it on too.
+                if (!state.norm.active) { state.norm.active = true; renderToggle('norm'); }
+                if (!autoAnalysis) runAutoAnalysis();
+                applyAutoToManualSliders(state.norm.autoAmount);
+            }
+            renderAutoState();
+            updateLiveParams();
+        });
+
+        ui.normAuto.amount.addEventListener('input', (e) => {
+            state.norm.autoAmount = parseFloat(e.target.value);
+            applyAutoToManualSliders(state.norm.autoAmount);
+            updateLiveParams();
+        });
+
+        // Click / drag along the waveform to scrub.
+        function seekFromEvent(e) {
+            const rect = ui.waveformWrap.getBoundingClientRect();
+            seekToFraction((e.clientX - rect.left) / rect.width);
+        }
+        ui.waveformWrap.addEventListener('pointerdown', (e) => {
+            seekFromEvent(e);
+            const move = (ev) => seekFromEvent(ev);
+            const up = () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); };
+            window.addEventListener('pointermove', move);
+            window.addEventListener('pointerup', up);
+        });
+
+        // Redraw the waveform when the container width changes (responsive layout).
+        window.addEventListener('resize', () => { if (audioBuffer) drawWaveform(); });
+
+        ui.btnOpenPresets.addEventListener('click', () => {
+            loadPresetsFromStorage();
+            ui.listModal.classList.remove('hidden');
+        });
+        ui.btnCloseList.addEventListener('click', () => ui.listModal.classList.add('hidden'));
+        
+        ui.btnSavePreset.addEventListener('click', () => openPresetModal(false));
+        ui.btnModalCancel.addEventListener('click', closePresetModal);
+        ui.btnModalSave.addEventListener('click', savePreset);
+
+        const allSliders = document.querySelectorAll('input[type="range"]');
+        allSliders.forEach(slider => slider.addEventListener('input', updateLiveParams));
+
+        // Render a single toggle button + its module border from state[target].active.
+        function renderToggle(target) {
+            const button = document.querySelector(`.toggle-btn[data-target="${target}"]`);
+            const moduleUI = document.getElementById(`mod-${target}`);
+            if (!button || !moduleUI) return;
+            if (state[target].active) {
+                button.classList.add('active'); button.textContent = 'ON'; moduleUI.classList.add('module-active');
+            } else {
+                button.classList.remove('active'); button.textContent = 'OFF'; moduleUI.classList.remove('module-active');
+            }
+        }
+
+        // Make every toggle button reflect the current state (used on load and
+        // after applying a preset).
+        function syncTogglesToState() {
+            Object.keys(state).forEach(renderToggle);
+        }
+
+        ui.toggles.forEach(btn => {
+            btn.addEventListener('click', (e) => {
+                // Use currentTarget (the button the listener is bound to), not
+                // target (whatever was actually clicked) — otherwise a click that
+                // lands on an overlapping title element reads no data-target.
+                const target = e.currentTarget.dataset.target;
+                state[target].active = !state[target].active;
+                renderToggle(target);
+                updateLiveParams();
+            });
+        });
+
+        // Initial setup: reflect the default ON/OFF state on the buttons and
+        // populate the displays before any audio is loaded.
+        syncTogglesToState();
+        renderAutoState();
+        renderAutoInfo();
+        updateDisplays();
+
+        // Drag and Drop Logic
+        ui.dropZone.addEventListener('click', () => ui.fileInput.click());
+        ui.fileInput.addEventListener('change', (e) => processFile(e.target.files[0]));
+        ['dragenter', 'dragover', 'dragleave', 'drop'].forEach(eName => ui.dropZone.addEventListener(eName, e => { e.preventDefault(); e.stopPropagation(); }));
+        ['dragenter', 'dragover'].forEach(eName => ui.dropZone.addEventListener(eName, () => ui.dropZone.classList.add('drop-active')));
+        ['dragleave', 'drop'].forEach(eName => ui.dropZone.addEventListener(eName, () => ui.dropZone.classList.remove('drop-active')));
+        ui.dropZone.addEventListener('drop', e => processFile(e.dataTransfer.files[0]));
+
+    </script>
+</body>
+</html>
